@@ -59,6 +59,7 @@ with st.sidebar:
     st.text_input(
         "API 키 (붙여넣고 Enter)",
         type="password",
+        autocomplete="off",  # 기본값 new-password면 브라우저가 비밀번호 생성·저장을 제안함
         key=key_widget,
         on_change=_save_key_from_input,
         placeholder=info["key_hint"],
