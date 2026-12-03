@@ -536,7 +536,7 @@ with tabs[4]:
                     st.error(pv.friendly_error(exc))
         else:
             picked = example_buttons(
-                "hitl", ["김팀장님께 내일 회의가 오후 3시로 바뀌었다고 메일 보내 줘", "인턴 동기들에게 금요일 점심 같이 먹자고 메일 보내 줘"]
+                "hitl", ["김팀장님께 내일 회의가 오후 3시로 바뀌었다고 메일 보내 줘", "동기들에게 금요일 점심 같이 먹자고 메일 보내 줘"]
             )
             hq = st.chat_input("메일 보내기를 부탁해 보세요", key="hitl_input") or picked
             if hq:
