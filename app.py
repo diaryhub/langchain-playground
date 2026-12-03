@@ -266,6 +266,17 @@ with tabs[2]:
     )
     with st.expander("핵심 코드 보기"):
         st.code(snippets.RAG, language="python")
+    with st.expander("실제 서비스와 다른 점 (체험용으로 단순화한 부분)"):
+        st.markdown(
+            "- **색인을 미리 만들어 둡니다.** 실무에서는 문서를 한 번 색인해 pgvector, Chroma, OpenSearch 같은 저장소에 넣어 두고, "
+            "질문할 때는 검색만 합니다. 여기서는 '문서 등록하기'를 누를 때마다 메모리에 새로 만들고, 새로고침하면 사라집니다.\n"
+            "- **문서가 훨씬 많습니다.** 샘플은 1,400자 정도라 검색이 거의 틀리지 않습니다. 실무에서는 비슷한 문서끼리 헷갈리거나, "
+            "오래된 문서가 섞이거나, 부서별 열람 권한을 지켜야 하는 문제가 생깁니다.\n"
+            "- **검색을 여러 단계로 다듬습니다.** 키워드 검색과 의미 검색을 섞는 하이브리드 검색, 결과를 다시 정렬하는 리랭커, "
+            "부서·날짜 같은 메타데이터 필터, 질문 다시 쓰기를 흔히 붙입니다. 여기서는 한 가지 검색의 상위 k개를 그대로 씁니다.\n"
+            "- **PDF를 더 꼼꼼히 읽습니다.** 여기서는 pypdf로 글자만 뽑아서 표나 스캔 문서는 깨지거나 비어 있을 수 있습니다.\n"
+            "- **조각 크기도 다릅니다.** 샘플 문서가 짧아서 기본값을 300자, 겹침 50자로 줄였습니다. 슬라이드 예시는 1000자, 겹침 200자입니다."
+        )
 
     col_src, col_opt = st.columns([1, 1])
     with col_src:
@@ -274,7 +285,10 @@ with tabs[2]:
         if source == "내 파일 올리기":
             uploads = st.file_uploader("PDF, TXT, MD 파일", type=["pdf", "txt", "md"], accept_multiple_files=True)
     with col_opt:
-        chunk_size = st.slider("조각 크기 (글자 수)", 100, 1500, 300, 50, key="rag_size")
+        chunk_size = st.slider(
+            "조각 크기 (글자 수)", 100, 1500, 300, 50, key="rag_size",
+            help="샘플 문서가 1,400자 정도로 짧아 기본값을 300자로 줄였습니다. 슬라이드 예시는 1000자, 겹침 200자입니다.",
+        )
         chunk_overlap = st.slider("겹치는 글자 수", 0, 300, 50, 10, key="rag_overlap")
         top_k = st.slider("한 번에 찾을 조각 수 (k)", 1, 5, 3, key="rag_k")
 
@@ -304,7 +318,11 @@ with tabs[2]:
             f"등록됨: {', '.join(built['files'])} → 조각 {len(built['chunks'])}개, 검색 방식: {built['index'].kind} ({built['provider']})"
         )
         if built["index"].kind.startswith("키워드"):
-            st.caption("Claude는 임베딩 모델이 없어서 글자 겹침으로 찾는 키워드 검색을 씁니다. OpenAI나 Gemini 키로 등록하면 의미 검색을 써 볼 수 있습니다.")
+            st.caption(
+                "Claude는 임베딩 모델이 없어서 BM25 키워드 검색을 씁니다. 검색 엔진이 기본으로 쓰는 방식으로, "
+                "실무에서는 이 키워드 검색을 의미 검색(임베딩)과 함께 쓰는 하이브리드 검색이 흔합니다. "
+                "같은 뜻이라도 표현이 다르면 못 찾을 수 있으니, OpenAI나 Gemini 키로 등록해 의미 검색과 비교해 보세요."
+            )
         with st.expander("나눠진 조각 미리 보기"):
             for c in built["chunks"][:30]:
                 st.markdown(f"**조각 {c.metadata['chunk']}** ({c.metadata.get('source')}, {len(c.page_content)}자)")
