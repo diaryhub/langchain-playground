@@ -41,7 +41,7 @@ with st.sidebar:
     st.header("모델 설정")
     provider = st.selectbox("모델 회사", list(pv.PROVIDERS), key="provider")
     info = pv.PROVIDERS[provider]
-    key_widget = f"key_input_{provider}"
+    key_widget = f"key_input_{info['prefix']}"
 
     def _save_key_from_input():
         value = ss.get(key_widget, "").strip()
@@ -56,10 +56,15 @@ with st.sidebar:
     else:
         st.warning("API 키가 아직 없습니다.")
 
+    # type="password"로 두면 크롬이 회원가입 창으로 보고 비밀번호 생성·저장 창을 띄웁니다.
+    # 그래서 일반 입력창으로 두고, 입력한 글자만 CSS로 가립니다.
+    st.markdown(
+        "<style>[class*='st-key-key_input_'] input {-webkit-text-security: disc;}</style>",
+        unsafe_allow_html=True,
+    )
     st.text_input(
         "API 키 (붙여넣고 Enter)",
-        type="password",
-        autocomplete="off",  # 기본값 new-password면 브라우저가 비밀번호 생성·저장을 제안함
+        autocomplete="off",
         key=key_widget,
         on_change=_save_key_from_input,
         placeholder=info["key_hint"],
