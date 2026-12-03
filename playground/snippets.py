@@ -93,33 +93,3 @@ if "__interrupt__" in result:             # send_email 실행 직전에 멈춤
     # 수정: {"type": "edit", "edited_action": {"name": "send_email", "args": {...}}}
     # 거절: {"type": "reject", "message": "보내지 마세요"}
 '''
-
-EMBED = '''from langchain.embeddings import init_embeddings
-import numpy as np
-
-emb = init_embeddings("openai:text-embedding-3-small")   # Gemini: "google_genai:gemini-embedding-001"
-doc_vecs = emb.embed_documents(["연차는 3일 전까지 신청합니다.", "숙박비는 1박 12만 원까지"])
-q_vec = emb.embed_query("휴가 언제까지 신청해?")
-
-print(len(q_vec))                     # 문장 하나가 숫자 수천 개짜리 벡터가 됨
-
-def cosine(a, b):                     # 같은 방향이면 1, 상관없으면 0 근처
-    return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
-
-scores = [cosine(q_vec, d) for d in doc_vecs]   # 점수가 높은 조각을 골라 LLM에 넘김 (= RAG)
-'''
-
-STEPS = '''from langgraph.checkpoint.memory import InMemorySaver
-
-graph = g.compile(checkpointer=InMemorySaver())   # 단계마다 State를 저장
-config = {"configurable": {"thread_id": "demo"}}
-graph.invoke({"question": "연차 신청은 어디서 해?"}, config)
-
-# 저장된 기록을 처음부터 꺼내 보기 (최근 것이 먼저 나오므로 뒤집음)
-for snap in reversed(list(graph.get_state_history(config))):
-    print(snap.metadata["step"], snap.values, "다음:", snap.next)
-# -1 {}                                   다음: ('__start__',)
-#  0 {'question': ...}                    다음: ('classify',)
-#  1 {'question': ..., 'category': 'doc'} 다음: ('doc',)
-#  2 {..., 'answer': ...}                 다음: ()   ← 끝
-'''

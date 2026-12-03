@@ -1,15 +1,9 @@
-"""모델 회사별 설정, API 키 저장, 모델 생성."""
+"""모델 회사별 설정, API 키 보관, 모델 생성."""
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
-from dotenv import load_dotenv, set_key, unset_key
+import streamlit as st
 from langchain.chat_models import init_chat_model
-
-APP_DIR = Path(__file__).resolve().parent.parent
-ENV_PATH = APP_DIR / ".env"
 
 # 모델 이름은 바뀔 수 있으므로 화면에서 "직접 입력"도 할 수 있게 했습니다.
 PROVIDERS: dict[str, dict] = {
@@ -44,29 +38,25 @@ PROVIDERS: dict[str, dict] = {
 }
 
 
-def load_keys() -> None:
-    """앱 폴더의 .env 파일에 저장된 키를 환경 변수로 불러옵니다."""
-    if ENV_PATH.exists():
-        load_dotenv(ENV_PATH, override=True)
+def _keys() -> dict[str, str]:
+    """API 키는 접속한 사람의 브라우저 세션에만 보관합니다.
+
+    파일이나 서버 환경 변수에 저장하지 않으므로, 여러 명이 같은 주소로 접속해도 서로의 키가 섞이지 않습니다.
+    대신 새로고침하거나 창을 닫으면 다시 입력해야 합니다.
+    """
+    return st.session_state.setdefault("api_keys", {})
 
 
 def get_key(provider: str) -> str:
-    return os.environ.get(PROVIDERS[provider]["env"], "").strip()
+    return _keys().get(provider, "")
 
 
 def save_key(provider: str, key: str) -> None:
-    key = key.strip()
-    env = PROVIDERS[provider]["env"]
-    ENV_PATH.touch(exist_ok=True)
-    set_key(str(ENV_PATH), env, key, quote_mode="never")
-    os.environ[env] = key
+    _keys()[provider] = key.strip()
 
 
 def delete_key(provider: str) -> None:
-    env = PROVIDERS[provider]["env"]
-    if ENV_PATH.exists():
-        unset_key(str(ENV_PATH), env)
-    os.environ.pop(env, None)
+    _keys().pop(provider, None)
 
 
 def mask(key: str) -> str:
@@ -80,8 +70,9 @@ def get_llm(provider: str, model: str, fast: bool = True):
 
     fast=True면 생각(추론) 단계를 낮게 잡아 답이 빨리 나옵니다. 세 회사 모두 reasoning_effort로 지정합니다.
     재시도는 2번, 응답 대기는 최대 90초로 줄였습니다. (라이브러리 기본값은 최대 10분 대기)
+    키는 환경 변수가 아니라 이 세션의 키를 api_key로 직접 넘깁니다.
     """
-    kwargs = {"max_retries": 2, "timeout": 90}
+    kwargs = {"api_key": get_key(provider), "max_retries": 2, "timeout": 90}
     if fast:
         kwargs["reasoning_effort"] = "low"
     return init_chat_model(f"{PROVIDERS[provider]['prefix']}:{model}", **kwargs)
@@ -133,7 +124,7 @@ def get_embeddings(provider: str):
         return None
     from langchain.embeddings import init_embeddings
 
-    return init_embeddings(name)
+    return init_embeddings(name, api_key=get_key(provider))
 
 
 def text_of(message) -> str:

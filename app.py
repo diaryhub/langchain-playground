@@ -10,12 +10,8 @@ import time
 import uuid
 from pathlib import Path
 
-import altair as alt
-import numpy as np
-import pandas as pd
 import streamlit as st
 from langchain.agents import create_agent
-from langchain_core.documents import Document
 from langchain.agents.middleware import HumanInTheLoopMiddleware
 from langchain.tools import tool
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -23,13 +19,12 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 from playground import providers as pv
-from playground import explain, rag, snippets
+from playground import rag, snippets
 from playground.graphs import (
     ROUTE_LABELS,
     SOURCES,
     build_parallel_graph,
     build_router_graph,
-    run_steps,
     to_dot,
 )
 from playground.tools import AGENT_TOOLS, send_email
@@ -37,7 +32,6 @@ from playground.tools import AGENT_TOOLS, send_email
 SAMPLE_DOC = Path(__file__).resolve().parent / "sample_docs" / "가상회사_사내_가이드.md"
 
 st.set_page_config(page_title="LangChain · LangGraph 체험", page_icon="🦜", layout="wide")
-pv.load_keys()
 ss = st.session_state
 
 
@@ -69,9 +63,9 @@ with st.sidebar:
         on_change=_save_key_from_input,
         placeholder=info["key_hint"],
     )
-    st.caption(f"[키 발급 페이지 열기]({info['key_url']})  \n키는 이 PC의 앱 폴더 안 `.env` 파일에만 저장됩니다.")
+    st.caption(f"[키 발급 페이지 열기]({info['key_url']})  \n키는 지금 이 브라우저 창에만 보관되고 서버나 파일에 저장되지 않습니다. 새로고침하면 다시 입력해 주세요.")
     if ss.pop("key_saved_msg", None) == provider:
-        st.toast("API 키를 저장했습니다. 다음 실행부터 자동으로 불러옵니다.")
+        st.toast("API 키를 등록했습니다. 창을 닫거나 새로고침하면 다시 입력해야 합니다.")
 
     choice = st.selectbox("모델", info["models"] + ["직접 입력"], key=f"model_{provider}")
     if choice == "직접 입력":
@@ -157,7 +151,7 @@ def tool_result_text(m: ToolMessage) -> str:
 st.title("LangChain · LangGraph 체험")
 st.caption("교육에서 본 기능을 코드 없이 눌러 보는 앱입니다. 각 탭의 '핵심 코드'를 펼치면 실제로 어떤 코드가 도는지 볼 수 있습니다.")
 
-tabs = st.tabs(["① 도구 에이전트", "② 메모리", "③ 문서 검색 (RAG)", "④ LangGraph", "⑤ 사람 승인 (HITL)", "⑥ 원리 눈으로 보기"])
+tabs = st.tabs(["① 도구 에이전트", "② 메모리", "③ 문서 검색 (RAG)", "④ LangGraph", "⑤ 사람 승인 (HITL)"])
 
 
 # ===================================================================== ① 도구 에이전트
@@ -266,7 +260,6 @@ with tabs[2]:
     )
     with st.expander("핵심 코드 보기"):
         st.code(snippets.RAG, language="python")
-    st.caption("조각 나누기와 임베딩이 안에서 어떻게 동작하는지는 **⑥ 원리 눈으로 보기** 탭에서 그림으로 볼 수 있습니다.")
 
     col_src, col_opt = st.columns([1, 1])
     with col_src:
@@ -356,7 +349,6 @@ with tabs[2]:
 
 with tabs[3]:
     st.subheader("LangGraph: 흐름을 직접 그리기")
-    st.caption("State가 단계마다 어떻게 바뀌는지는 **⑥ 원리 눈으로 보기** 탭에서 한 단계씩 넘겨 볼 수 있습니다.")
     mode = st.radio("예제", ["조건부 분기", "Send로 병렬 실행"], horizontal=True, key="lg_mode")
 
     if mode == "조건부 분기":
@@ -530,358 +522,3 @@ with tabs[4]:
                     st.rerun()
                 except Exception as exc:
                     st.error(pv.friendly_error(exc))
-
-
-# ===================================================================== ⑥ 원리 눈으로 보기
-
-BLUE, GRAY, ORANGE = "#1F5FBF", "#9AA0A6", "#E8710A"
-
-
-def short(text: str, n: int = 22) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= n else text[:n] + "…"
-
-
-def show_embedding_view():
-    st.markdown(
-        "RAG는 **문서를 조각내고 → 조각을 숫자 벡터로 바꾸고 → 질문도 벡터로 바꾼 뒤 → 가장 가까운 조각을 찾는** 과정입니다. "
-        "아래 네 단계를 위에서부터 차례로 보세요."
-    )
-    with st.expander("핵심 코드 보기"):
-        st.code(snippets.EMBED, language="python")
-
-    # ---------------- 1단계: 조각 나누기
-    with st.container(border=True):
-        st.markdown("#### 1단계. 문서를 조각으로 나누기")
-        st.write(
-            "긴 문서는 한 번에 검색하기 어려워서 일정한 길이로 자릅니다. 자른 경계에서 내용이 끊기지 않도록 "
-            "앞 조각의 끝부분을 다음 조각 앞에 조금 겹쳐 둡니다. **노란 부분이 겹친 글자**입니다."
-        )
-        c1, c2 = st.columns(2)
-        size = c1.slider("조각 크기 (글자 수)", 80, 600, 150, 10, key="ex_size")
-        overlap = c2.slider("겹치는 글자 수", 0, 150, 80, 10, key="ex_overlap")
-        doc_text = SAMPLE_DOC.read_text(encoding="utf-8")
-        chunks = rag.split([Document(page_content=doc_text, metadata={"source": SAMPLE_DOC.name})], size, overlap)
-        m1, m2, m3 = st.columns(3)
-        m1.metric("원래 문서", f"{len(doc_text):,}자")
-        m2.metric("조각 수", f"{len(chunks)}개")
-        m3.metric("조각 평균 길이", f"{sum(len(c.page_content) for c in chunks) // max(len(chunks), 1)}자")
-        with st.container(height=360):
-            st.markdown(explain.chunk_html(chunks), unsafe_allow_html=True)
-        st.caption(
-            ("앞의 12개 조각만 그렸습니다. " if len(chunks) > 12 else "")
-            + "조각 크기를 키우면 조각 수가 줄고, 겹침을 키우면 노란 부분이 길어집니다. "
-            "splitter는 문단, 줄, 띄어쓰기 단위로 자르고 겹침도 그 단위로 붙이기 때문에, 줄 하나가 겹침 길이보다 길면 겹치지 않는 조각도 생깁니다."
-        )
-
-    # ---------------- 2단계: 벡터로 바꾸기
-    with st.container(border=True):
-        st.markdown("#### 2단계. 글을 숫자 벡터로 바꾸기 (임베딩)")
-        st.write(
-            "임베딩 모델은 글을 **숫자 목록(벡터)** 으로 바꿉니다. 뜻이 비슷한 글은 숫자 패턴도 비슷해집니다. "
-            "아래 그림에서 한 줄이 글 하나, 칸 하나가 숫자 하나입니다. 파랄수록 큰 값, 빨갈수록 작은 값입니다."
-        )
-        c1, c2 = st.columns(2)
-        data_src = c1.radio("벡터로 바꿀 글", ["예시 문장 9개 (휴가 · 출장 · 보안)", "1단계에서 나눈 조각 (앞 12개)"], key="ex_data")
-        emb_name = pv.PROVIDERS[provider]["embedding"]
-        can_real = bool(emb_name and pv.get_key(provider))
-        methods = ["체험용 간이 벡터 (키 없이)"]
-        if can_real:
-            methods.append(f"진짜 임베딩 모델 ({emb_name})")
-        method = c2.radio("벡터 만드는 방법", methods, key="ex_method")
-        if not can_real:
-            c2.caption(
-                "진짜 임베딩 모델을 쓰려면 사이드바에서 OpenAI나 Gemini를 고르고 키를 등록하세요. "
-                "(Claude는 임베딩 모델을 제공하지 않습니다.)"
-            )
-
-        if data_src.startswith("예시"):
-            texts = list(explain.EXAMPLE_SENTENCES)
-        else:
-            texts = [" ".join(c.page_content.split()) for c in chunks[:12]]
-        c1, c2 = st.columns([3, 1])
-        query = c1.text_input("질문 (3, 4단계에서 씀)", explain.EXAMPLE_QUERY, key="ex_query").strip() or explain.EXAMPLE_QUERY
-        top_k = c2.slider("찾을 개수 (k)", 1, 5, 3, key="ex_k")
-
-        real = method.startswith("진짜")
-        try:
-            if real:
-                cache = ss.setdefault("ex_cache", {})
-                ckey = (emb_name, tuple(texts), query)
-                if ckey not in cache:
-                    with st.spinner("임베딩 모델에 보내는 중..."):
-                        cache[ckey] = explain.real_embed(pv.get_embeddings(provider), texts, query)
-                doc_vecs, q_vec = cache[ckey]
-            else:
-                doc_vecs, q_vec = explain.local_embed_with_query(texts, query)
-        except Exception as exc:
-            st.error(pv.friendly_error(exc))
-            return
-
-        dim = doc_vecs.shape[1]
-        shown = min(dim, 32)
-        if real:
-            cols = list(range(shown))
-            st.markdown(f"글 하나 → 숫자 **{dim:,}개**. 그림에는 앞의 {shown}개만 그렸습니다.")
-        else:
-            # 간이 벡터는 대부분 0이라, 값이 들어 있는 칸 위주로 보여 줍니다.
-            used = np.abs(np.vstack([doc_vecs, q_vec])).sum(axis=0)
-            cols = sorted(int(c) for c in np.argsort(-used)[:shown])
-            st.markdown(f"글 하나 → 숫자 **{dim:,}개**. 대부분 0이라서 값이 있는 {shown}칸만 골라 그렸습니다.")
-        labels = [f"{i + 1}. {short(t)}" for i, t in enumerate(texts)]
-        rows = [
-            {"글": lab, "칸": c + 1, "값": float(vec[c])}
-            for lab, vec in zip(labels + ["질문"], list(doc_vecs) + [q_vec[0]])
-            for c in cols
-        ]
-        lim = max(abs(r["값"]) for r in rows) or 1.0
-        heat = (
-            alt.Chart(pd.DataFrame(rows))
-            .mark_rect()
-            .encode(
-                x=alt.X("칸:O", title="벡터의 칸 번호", axis=alt.Axis(labelAngle=0, labelOverlap=True)),
-                y=alt.Y("글:N", sort=labels + ["질문"], title=None, axis=alt.Axis(labelOverlap=False, labelLimit=220)),
-                color=alt.Color("값:Q", scale=alt.Scale(scheme="redblue", domain=[-lim, lim]), legend=None),
-                tooltip=["글", "칸", alt.Tooltip("값:Q", format=".3f")],
-            )
-            .properties(height=30 * (len(labels) + 1))
-        )
-        st.altair_chart(heat, width="stretch")
-        st.caption(
-            "예: 1번 글의 "
-            + ", ".join(f"{c + 1}번 칸 {doc_vecs[0][c]:.3f}" for c in cols[:5])
-            + " … (모두 합쳐 숫자 "
-            + f"{dim:,}개)"
-        )
-        if not real:
-            st.info(
-                "체험용 간이 벡터는 **글자가 겹치는지**만 봅니다. '휴가'와 '연차'처럼 글자는 달라도 뜻이 같은 말은 못 알아봅니다. "
-                "OpenAI나 Gemini 키를 등록하고 진짜 임베딩 모델로 바꿔서, 4단계 순위가 어떻게 달라지는지 비교해 보세요."
-            )
-
-    scores = explain.cosine(doc_vecs, q_vec)
-    order = [int(i) for i in np.argsort(-scores)]
-    top = set(order[:top_k])
-
-    # ---------------- 3단계: 지도
-    with st.container(border=True):
-        st.markdown("#### 3단계. 벡터를 지도에 찍어 보기")
-        xy, qxy, kept = explain.project_2d(doc_vecs, q_vec)
-        st.write(
-            f"숫자 {dim:,}개짜리 벡터는 그대로 그릴 수 없어서, 서로 가장 많이 달라지는 두 방향만 골라 평면에 찍었습니다(PCA). "
-            "**가까이 모인 점일수록 비슷한 글**입니다. 주황 마름모가 질문, 파란 점이 질문과 가장 가까운 조각입니다."
-        )
-        pts = pd.DataFrame(
-            {
-                "x": xy[:, 0],
-                "y": xy[:, 1],
-                "번호": [str(i + 1) for i in range(len(texts))],
-                "글": texts,
-                "구분": ["찾은 조각" if i in top else "나머지" for i in range(len(texts))],
-                "유사도": scores,
-            }
-        )
-        qdf = pd.DataFrame({"x": [qxy[0]], "y": [qxy[1]], "글": [query], "이름": ["질문"]})
-        lines = pd.DataFrame([{"x": qxy[0], "y": qxy[1], "x2": xy[i, 0], "y2": xy[i, 1]} for i in order[:top_k]])
-        color = alt.Color(
-            "구분:N", scale=alt.Scale(domain=["찾은 조각", "나머지"], range=[BLUE, GRAY]), legend=alt.Legend(orient="bottom", title=None)
-        )
-        X = alt.X("x:Q", axis=None, scale=alt.Scale(zero=False, padding=30))
-        Y = alt.Y("y:Q", axis=None, scale=alt.Scale(zero=False, padding=30))
-        base = alt.Chart(pts)
-        chart = alt.layer(
-            alt.Chart(lines).mark_rule(color=ORANGE, strokeDash=[4, 3], opacity=0.8).encode(x=X, y=Y, x2="x2:Q", y2="y2:Q"),
-            base.mark_circle(size=220, opacity=0.9).encode(
-                x=X, y=Y, color=color, tooltip=["번호", "글", alt.Tooltip("유사도:Q", format=".3f")]
-            ),
-            base.mark_text(dy=-15, fontSize=13, fontWeight="bold", color="#888888").encode(x=X, y=Y, text="번호:N"),
-            alt.Chart(qdf).mark_point(shape="diamond", size=420, filled=True, color=ORANGE, opacity=1).encode(x=X, y=Y, tooltip=["글"]),
-            alt.Chart(qdf).mark_text(dy=-20, fontSize=13, fontWeight="bold", color=ORANGE).encode(x=X, y=Y, text="이름:N"),
-        ).properties(height=420)
-        st.altair_chart(chart, width="stretch")
-        st.caption(
-            f"평면으로 줄이면서 정보가 일부 사라집니다. 이 그림은 원래 차이의 약 {kept:.0f}%만 담고 있어서, "
-            "정확한 거리는 4단계 점수로 보는 것이 맞습니다. 점에 마우스를 올리면 문장이 보입니다."
-        )
-
-    # ---------------- 4단계: 유사도
-    with st.container(border=True):
-        st.markdown("#### 4단계. 질문과 가까운 조각 고르기 (유사도 검색)")
-        st.write(
-            "질문 벡터와 각 글의 벡터가 **같은 방향을 가리키는 정도(코사인 유사도)** 를 계산합니다. "
-            "1에 가까울수록 비슷하고, 0 근처면 상관없는 글입니다. 점수가 높은 k개를 LLM에게 근거로 넘기는 것이 RAG의 검색 단계입니다."
-        )
-        bars = pd.DataFrame(
-            {
-                "글": [labels[i] for i in order],
-                "유사도": [float(scores[i]) for i in order],
-                "구분": ["찾은 조각" if i in top else "나머지" for i in order],
-            }
-        )
-        bar = (
-            alt.Chart(bars)
-            .mark_bar()
-            .encode(
-                x=alt.X("유사도:Q", title="코사인 유사도"),
-                y=alt.Y("글:N", sort=None, title=None, axis=alt.Axis(labelOverlap=False, labelLimit=220)),
-                color=alt.Color("구분:N", scale=alt.Scale(domain=["찾은 조각", "나머지"], range=[BLUE, GRAY]), legend=None),
-                tooltip=["글", alt.Tooltip("유사도:Q", format=".3f")],
-            )
-            .properties(height=32 * len(bars))
-        )
-        text = bar.mark_text(align="left", dx=4, color="#888888").encode(text=alt.Text("유사도:Q", format=".2f"))
-        st.altair_chart(bar + text, width="stretch")
-        st.markdown(f"**LLM에게 근거로 넘어가는 글 {top_k}개**")
-        for rank, i in enumerate(order[:top_k], 1):
-            st.markdown(f"{rank}. ({scores[i]:.3f}) {texts[i]}")
-
-
-def describe_ran(ran: list[str]) -> str:
-    if not ran:
-        return ""
-    if ran == ["__start__"]:
-        return "**START**: 입력값을 State에 넣었습니다."
-    names = sorted(set(ran))
-    if len(ran) > 1 and len(names) == 1:
-        return f"**{names[0]}** 노드 {len(ran)}개가 동시에 실행됐습니다 (Send)."
-    return "**" + ", ".join(names) + "** 노드가 실행됐습니다."
-
-
-def ran_name(ran: list[str]) -> str:
-    if ran == ["__start__"]:
-        return "START"
-    names = sorted(set(ran))
-    if len(ran) > 1 and len(names) == 1:
-        return f"{names[0]} ×{len(ran)}"
-    return ", ".join(names)
-
-
-def describe_next(nxt: list[str]) -> str:
-    if not nxt:
-        return "다음에 실행할 노드가 없습니다 → **END, 실행 끝**"
-    if nxt == ["__start__"]:
-        return "다음: **START**"
-    names = sorted(set(nxt))
-    if len(nxt) > 1 and len(names) == 1:
-        return f"다음: **{names[0]} × {len(nxt)}** (Send로 동시에)"
-    return "다음: **" + ", ".join(names) + "**"
-
-
-def fmt_value(v) -> str:
-    if isinstance(v, list):
-        return " / ".join(str(x) for x in v) if v else "[] (빈 목록)"
-    return str(v)
-
-
-def show_graph_steps():
-    st.markdown(
-        "LangGraph는 노드 하나(또는 동시에 도는 노드 묶음)가 끝날 때마다 **State를 저장(checkpoint)** 합니다. "
-        "그 기록을 꺼내면 실행을 한 단계씩 되감아 볼 수 있습니다. 실행한 뒤 단계를 하나씩 눌러 보세요. "
-        "그림에서 **주황 = 다음에 실행할 노드**, **파랑 = 이미 실행한 노드**입니다."
-    )
-    with st.expander("핵심 코드 보기"):
-        st.code(snippets.STEPS, language="python")
-
-    c1, c2 = st.columns(2)
-    kind = c1.radio("예제 그래프", ["조건부 분기", "Send로 병렬 실행"], horizontal=True, key="ex_lg_kind")
-    no_model = c2.toggle(
-        "모델 없이 흐름만 보기",
-        value=not pv.get_key(provider),
-        key="ex_lg_nomodel",
-        help="켜면 LLM 대신 정해진 규칙과 문장으로 노드를 실행합니다. 키 없이도 그래프 흐름과 State 변화를 볼 수 있습니다.",
-    )
-    labels = {
-        "classify": "classify\\n질문 분류",
-        "code": "code\\n코드 질문",
-        "doc": "doc\\n회사 문서 질문",
-        "chat": "chat\\n일상 대화",
-        "search": "search\\n소스별 검색",
-        "merge": "merge\\n결과 합치기",
-    }
-    if kind == "조건부 분기":
-        question = st.text_input("질문", "연차 신청은 어디서 해?", key="ex_lg_q")
-        st.caption("다른 질문도 넣어 보세요. 예: '파이썬 리스트 정렬은?', '오늘 점심 뭐 먹지?'")
-        inputs = {"question": question}
-        ready = bool(question.strip())
-    else:
-        chosen = st.multiselect("검색할 곳", list(SOURCES), default=list(SOURCES), key="ex_lg_sources")
-        inputs = {"query": st.text_input("질문", "API 요청은 어떻게 인증하나요?", key="ex_lg_pq"), "sources": chosen}
-        ready = bool(chosen)
-
-    if st.button("실행하고 단계 기록하기", type="primary", key="ex_lg_run", disabled=not ready):
-        llm = None if no_model else current_llm()
-        if no_model or llm:
-            saver = InMemorySaver()
-            if kind == "조건부 분기":
-                g = build_router_graph(llm, checkpointer=saver)
-            else:
-                g = build_parallel_graph(llm, delay=0.5, checkpointer=saver)
-            try:
-                with st.spinner("그래프 실행 중..."):
-                    steps = run_steps(g, inputs, thread_id=str(uuid.uuid4()))
-                ss.ex_lg = {"kind": kind, "steps": steps, "inputs": inputs, "model": not no_model}
-                ss.ex_lg_pos = 0
-            except Exception as exc:
-                st.error(pv.friendly_error(exc))
-
-    rec = ss.get("ex_lg")
-    if not rec or rec["kind"] != kind:
-        st.caption("'실행하고 단계 기록하기'를 누르면 여기에 단계별 그림이 나옵니다.")
-        return
-
-    steps = rec["steps"]
-    shape = build_router_graph(None) if kind == "조건부 분기" else build_parallel_graph(None)
-    pos = st.radio(
-        "단계를 하나씩 눌러 보세요",
-        options=list(range(len(steps))),
-        format_func=lambda i: f"단계 {steps[i]['step']} · " + ("입력" if steps[i]["step"] == -1 else ran_name(steps[i]["ran"])),
-        horizontal=True,
-        key="ex_lg_pos",
-    )
-    cur = steps[pos]
-    done = {n for s in steps[: pos + 1] for n in s["ran"] if n != "__start__"}
-
-    col_g, col_s = st.columns([1, 1])
-    with col_g:
-        st.graphviz_chart(to_dot(shape, done, labels, current=set(cur["next"])))
-    with col_s:
-        st.markdown(f"##### 단계 {cur['step']}")
-        if cur["step"] == -1:
-            st.markdown("입력이 막 들어왔습니다. 아직 아무 노드도 실행하지 않았습니다.")
-            st.json(rec["inputs"])
-        else:
-            st.markdown(describe_ran(cur["ran"]))
-        st.markdown(describe_next(cur["next"]))
-
-        st.markdown("**이 시점의 State**")
-        if cur["values"]:
-            table = pd.DataFrame(
-                [
-                    {"필드": k, "값": fmt_value(v), "변화": "🆕 방금 바뀜" if k in cur["changed"] else ""}
-                    for k, v in cur["values"].items()
-                ]
-            )
-            st.dataframe(table, hide_index=True, width="stretch")
-        else:
-            st.caption("(비어 있음)")
-        if "results" in cur["changed"] and len(cur["ran"]) > 1:
-            st.caption(
-                f"search {len(cur['ran'])}개가 동시에 결과를 돌려줬지만, 리듀서(operator.add) 덕분에 덮어쓰지 않고 목록에 모두 이어 붙었습니다."
-            )
-        if "category" in cur["changed"]:
-            st.caption("classify가 State에 category를 쓰면, 조건부 엣지가 이 값을 읽어 다음 노드를 고릅니다.")
-        if cur["next"] and set(cur["next"]) == {"search"}:
-            st.caption("fan_out이 Send를 소스 수만큼 돌려줘서, 다음 단계에서 search가 입력만 바꿔 동시에 실행됩니다.")
-
-    path = " → ".join("입력" if s["step"] == -1 else ran_name(s["ran"]) for s in steps)
-    st.caption(f"전체 흐름: {path} → END" + ("" if rec["model"] else "  ·  모델 없이 실행한 결과입니다."))
-
-
-with tabs[5]:
-    st.subheader("원리 눈으로 보기")
-    st.write("에이전트 안에서 일어나는 일을 그림으로 풀어 봅니다. API 키가 없어도 동작합니다.")
-    view = st.radio("볼 내용", ["임베딩과 문서 검색", "LangGraph 한 단계씩 실행"], horizontal=True, key="ex_view")
-    if view == "임베딩과 문서 검색":
-        show_embedding_view()
-    else:
-        show_graph_steps()
